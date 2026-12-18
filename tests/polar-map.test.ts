@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { makePaths, fit, polarSegment, screen } from '../src/map-geometry'
+import { makePaths, fit, polarSegment, screen, routeCopies, nearest } from '../src/map-geometry'
 import type { Airport, Flight } from '../src/core'
 const airport = (id: string, latitude: number, longitude: number): Airport => ({
   id,
@@ -40,5 +40,14 @@ it('keeps the polar JFK–Singapore segment visible below the top edge; other ar
   const ys = polar.points.map((p) => screen(p, wideCamera, wide).y)
   expect(Math.min(...ys)).toBeGreaterThanOrEqual(34.9)
   expect(Math.max(...ys)).toBeLessThanOrEqual(wide.height - 89.9)
+  const rendered = routeCopies(polar.bounds.left, polar.bounds.right, wideCamera, wide)
+  expect(rendered).toHaveLength(1)
+  const mid = polar.points[60]
+  expect(nearest(screen(mid, wideCamera, wide, rendered[0]), [polar], wideCamera, wide)).toBe(
+    polar.id,
+  )
+  expect(nearest(screen(mid, wideCamera, wide, rendered[0] + 1), [polar], wideCamera, wide)).toBe(
+    null,
+  )
   expect(path(atl).points.some((p, i, a) => i > 0 && polarSegment(a[i - 1], p))).toBe(false)
 })

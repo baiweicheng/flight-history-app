@@ -1,6 +1,7 @@
 import { code, type Airport } from './core'
 import {
   copies,
+  routeCopies,
   screen,
   polarSegment,
   type Camera,
@@ -134,7 +135,7 @@ export function paint(
     ctx.globalAlpha = selected === null || active ? 0.9 : 0.22
     ctx.strokeStyle = ink.accent
     ctx.lineWidth = (active ? 3 : 1.7) / scale
-    for (const copy of copies(route.bounds.left, route.bounds.right, camera, s)) {
+    for (const copy of routeCopies(route.bounds.left, route.bounds.right, camera, s)) {
       transform(copy)
       ctx.stroke(line)
       if (polar) {

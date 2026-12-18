@@ -226,6 +226,16 @@ export function copies(left: number, right: number, c: Camera, s: Size, padding 
   return Array.from({ length: Math.max(0, end - start + 1) }, (_, i) => start + i)
 }
 
+// When the viewport contains a whole world, keep the single copy of each logged
+// connection closest to the camera. Several copies of the same tagged arc looked
+// like separate trips on wide phones. Zoomed-in panning still wraps indefinitely.
+export function routeCopies(left: number, right: number, c: Camera, s: Size, padding = 20) {
+  const visible = copies(left, right, c, s, padding)
+  if (c.zoom >= 1 || visible.length <= 1) return visible
+  const offset = c.center.x - (left + right) / 2
+  return [visible.reduce((best, n) => (Math.abs(n - offset) < Math.abs(best - offset) ? n : best))]
+}
+
 export function nearest(
   at: Point,
   paths: RoutePath[],
@@ -236,7 +246,7 @@ export function nearest(
   let best = radius * radius,
     id: string | null = null
   for (const route of paths) {
-    for (const copy of copies(route.bounds.left, route.bounds.right, c, s, radius)) {
+    for (const copy of routeCopies(route.bounds.left, route.bounds.right, c, s, radius)) {
       const points = route.points
       let a = screen(points[0], c, s, copy)
       for (let i = 1; i < points.length; i++) {
