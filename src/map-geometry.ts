@@ -141,7 +141,8 @@ export function polarSegment(a: Point, b: Point) {
 }
 
 // A wide, short map cannot fit a polar journey at the portrait zoom floor.
-const minZoom = (s: Size) => 0.65 * Math.min(1, Math.max(1, s.height) / Math.max(1, s.width))
+const minZoom = (s: Size) =>
+  0.65 * Math.min(1, (1.25 * Math.max(1, s.height)) / Math.max(1, s.width))
 export function constrain(c: Camera, s: Size): Camera {
   const zoom = clamp(c.zoom, minZoom(s), 80),
     scale = Math.max(1, s.width * zoom),
