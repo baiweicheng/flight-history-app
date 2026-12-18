@@ -265,14 +265,16 @@ export default function FlightForm({
           </div>
           <p className="foot">Use the local calendar date where the flight departed.</p>
           {aheadOfDevice && !(existing?.departure === date && existing.origin.id === a?.id) && (
-            <label className="card">
+            <label className="card origin-date-confirmation">
               <input
                 type="checkbox"
                 checked={confirmedOriginDay}
                 onChange={(e) => confirmOriginDay(e.target.checked)}
-              />{' '}
-              This date is ahead of my device. I confirm the flight has already departed on this
-              local date at the origin.
+              />
+              <span>
+                This date is ahead of my device. I confirm the flight has already departed on this
+                local date at the origin.
+              </span>
             </label>
           )}
           {validDate(date) && date > maximumDay && (

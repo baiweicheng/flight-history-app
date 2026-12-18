@@ -583,6 +583,18 @@ strong {
   color: inherit;
   padding: 0.3rem;
 }
+.origin-date-confirmation {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.75rem;
+  min-height: 44px;
+}
+.origin-date-confirmation input {
+  flex: none;
+  width: 1.25rem;
+  height: 1.25rem;
+  accent-color: var(--accent);
+}
 .form-rows input[type='date'] {
   font-family: inherit;
   color: var(--accent);
