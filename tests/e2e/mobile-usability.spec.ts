@@ -150,3 +150,24 @@ test('large text reflows routes, detail actions, date entry and monthly counts w
   expect(a!.y + a!.height).toBeLessThanOrEqual(b!.y + 1)
   await expect(items.first().locator('.chart-count')).toHaveText('1')
 })
+
+test('See all clears an old keyword search but keeps the shared date filter', async ({
+  page: p,
+}) => {
+  await p.goto('/')
+  await restoreFixture(p, 'uat-four')
+  await button(p, /^Date range/).click()
+  await button(dialog(p, 'Date range'), '2024').click()
+  await nav(p, 'Flights')
+  const query = p.getByRole('searchbox')
+  await query.fill('UA1002')
+  await expect(p.locator('.flight-row')).toHaveCount(1)
+  await nav(p, 'Map')
+  await nav(p, 'Flights')
+  await expect(query).toHaveValue('UA1002')
+  await nav(p, 'Overview')
+  await expect(p.getByTestId('metricFlights').locator('strong')).toHaveText('2')
+  await button(p, 'See all').click()
+  await expect(query).toHaveValue('')
+  await expect(p.locator('.flight-row')).toHaveCount(2)
+})

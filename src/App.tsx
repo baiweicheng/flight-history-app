@@ -450,7 +450,13 @@ export default function App() {
                   <section>
                     <div className="section-line">
                       <h2>Recent flights</h2>
-                      <button className="text" onClick={() => enter('Flights')}>
+                      <button
+                        className="text"
+                        onClick={() => {
+                          ssearch('')
+                          enter('Flights')
+                        }}
+                      >
                         See all
                       </button>
                     </div>
