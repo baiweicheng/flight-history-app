@@ -265,7 +265,7 @@ test('bad checksums are non-destructive; replacement is previewed, confirmed, an
   expect(csv).toContain(`"'=2+3; synthetic`)
   await upload(p, 'native-v1')
   await restore(p, true)
-  await expect(p.getByRole('heading', { name: 'Export all 1 flights' })).toBeVisible()
+  await expect(p.getByRole('heading', { name: 'Export all 1 flight' })).toBeVisible()
   await b(p, /^Recover log/).click()
   await restore(p, true)
   await leaveTransfer(p)

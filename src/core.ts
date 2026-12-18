@@ -59,19 +59,27 @@ export function today(date = new Date()) {
     String(date.getDate()).padStart(2, '0'),
   ].join('-')
 }
+// The log stores the *departure* civil date, not an instant. An already-arrived
+// trans-Pacific flight may have departed on a later calendar day than this
+// device. UTC+14 is the latest civil date that can have begun anywhere.
+export const latestCivilDate = (date = new Date()) =>
+  new Date(date.getTime() + 14 * 60 * 60 * 1000).toISOString().slice(0, 10)
 export function validDate(s: unknown): s is string {
   if (typeof s !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(s) || s.slice(0, 4) === '0000')
     return false
   const d = new Date(s + 'T12:00:00Z')
   return !isNaN(+d) && d.toISOString().slice(0, 10) === s
 }
+const civilDateFormatter = new Intl.DateTimeFormat(undefined, {
+  calendar: 'gregory',
+  year: 'numeric',
+  month: 'short',
+  day: 'numeric',
+  timeZone: 'UTC',
+})
+const distanceFormatter = new Intl.NumberFormat(undefined, { maximumFractionDigits: 0 })
 export function dateText(s: string) {
-  return new Intl.DateTimeFormat(undefined, {
-    year: 'numeric',
-    month: 'short',
-    day: 'numeric',
-    timeZone: 'UTC',
-  }).format(new Date(s + 'T12:00:00Z'))
+  return civilDateFormatter.format(new Date(s + 'T12:00:00Z'))
 }
 export function distance(a: Airport, b: Airport) {
   const r = Math.PI / 180,
@@ -150,9 +158,8 @@ export function durationText(n: number) {
 }
 export function distanceText(km: number, unit: Unit) {
   return (
-    new Intl.NumberFormat(undefined, { maximumFractionDigits: 0 }).format(
-      unit === 'Miles' ? km / 1.609344 : km,
-    ) + (unit === 'Miles' ? ' mi' : ' km')
+    distanceFormatter.format(unit === 'Miles' ? km / 1.609344 : km) +
+    (unit === 'Miles' ? ' mi' : ' km')
   )
 }
 const cmp = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0)
@@ -160,7 +167,7 @@ export const sorted = (f: Flight[]) =>
   [...f].sort(
     (a, b) => cmp(b.departure, a.departure) || cmp(a.id.toUpperCase(), b.id.toUpperCase()),
   )
-export const routeKey = (f: Flight) => [f.origin.id, f.destination.id].sort().join(':')
+export const routeKey = (f: Flight) => JSON.stringify([f.origin.id, f.destination.id].sort())
 export const routeLabel = (f: Flight) => code(f.origin) + ' → ' + code(f.destination)
 export const likelyDuplicate = (a: Flight, b: Flight) =>
   a.id.toLowerCase() !== b.id.toLowerCase() &&
@@ -244,6 +251,9 @@ export const fieldSearch = (f: Flight, q: string) => {
     .split(/\s+/)
     .every((t) => s.includes(t))
 }
+/** Reselecting the same stable ID is not an instruction to rewrite the recorded airport. */
+export const capturedAirport = (selected: Airport, original?: Airport) =>
+  selected.id === original?.id ? original : selected
 export function makeFlight(
   a: Airport,
   b: Airport,
@@ -251,6 +261,8 @@ export function makeFlight(
   fields: { airline?: string; flightNumber?: string; notes?: string },
   original?: Flight,
 ): Flight {
+  a = capturedAirport(a, original?.origin)
+  b = capturedAirport(b, original?.destination)
   const t = now()
   const changed = original && (a.id !== original.origin.id || b.id !== original.destination.id)
   const f: Flight = original

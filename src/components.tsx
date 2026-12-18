@@ -22,6 +22,7 @@ import {
   rangeLabel,
   routeLabel,
   today,
+  latestCivilDate,
   validDate,
   type Flight,
   type Range,
@@ -267,11 +268,13 @@ export function FilterButton({ range, open }: { range: Range; open: () => void }
 export function RangeSheet({
   range,
   years,
+  latest = latestCivilDate(),
   close,
   apply,
 }: {
   range: Range
   years: number[]
+  latest?: string
   close: () => void
   apply: (r: Range) => void
 }) {
@@ -293,20 +296,20 @@ export function RangeSheet({
                 <input
                   type="date"
                   value={start}
-                  max={today()}
+                  max={latest}
                   onChange={(e) => ss(e.target.value)}
                 />
               </label>
               <label>
                 Through
-                <input type="date" value={end} max={today()} onChange={(e) => se(e.target.value)} />
+                <input type="date" value={end} max={latest} onChange={(e) => se(e.target.value)} />
               </label>
               {start > end && (
                 <p className="error">Start date must be on or before the end date.</p>
               )}
               <button
                 className="text"
-                disabled={!validDate(start) || !validDate(end) || start > end || end > today()}
+                disabled={!validDate(start) || !validDate(end) || start > end || end > latest}
                 onClick={() => apply({ kind: 'custom', start, end })}
               >
                 Apply custom range

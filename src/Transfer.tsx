@@ -1,19 +1,12 @@
-import { useRef, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
+import { downloadFile } from './export-file'
 import { Download, FileInput, FileSpreadsheet, Undo2 } from 'lucide-react'
-import { csvExport, decodeBackup, encodeBackup, restorePlan } from './data'
+import { csvExport, decodeBackup, encodeBackup, equivalent, restorePlan } from './data'
 import { Modal } from './components'
 import type { Flight } from './core'
-function download(name: string, text: string, type: string) {
-  const url = URL.createObjectURL(new Blob([text], { type }))
-  const link = document.createElement('a')
-  link.href = url
-  link.download = name
-  document.body.append(link)
-  link.click()
-  link.remove()
-  setTimeout(() => URL.revokeObjectURL(url), 60000)
-}
-type Preview = { flights: Flight[]; exportedAt: number | null }
+type Incoming = { flights: Flight[]; exportedAt: number | null }
+type Preview = Incoming & { baseline: Flight[] }
+const countFlights = (n: number) => n + (n === 1 ? ' flight' : ' flights')
 export default function Transfer({
   flights,
   recovery,
@@ -26,14 +19,21 @@ export default function Transfer({
   close: () => void
 }) {
   const input = useRef<HTMLInputElement>(null),
-    [prepared, setPrepared] = useState<File | null>(null),
+    [exported, setExported] = useState<{ file: File; source: Flight[] } | null>(null),
     [busy, sb] = useState(false),
     [preview, sp] = useState<Preview | null>(null),
     [mode, sm] = useState<'merge' | 'replace'>('merge'),
     [confirm, sc] = useState(false),
     [error, se] = useState(''),
     [notice, sn] = useState('')
-  const plan = preview ? restorePlan(flights, preview.flights, mode) : null
+  const prepared = useMemo(
+    () => (exported && equivalent(exported.source, flights) ? exported.file : null),
+    [exported, flights],
+  )
+  const plan = useMemo(
+    () => (preview ? restorePlan(preview.baseline, preview.flights, mode) : null),
+    [preview, mode],
+  )
   async function run(work: () => Promise<void>) {
     sb(true)
     se('')
@@ -50,30 +50,32 @@ export default function Transfer({
       sb(false)
     }
   }
-  function open(p: Preview, mode: 'merge' | 'replace' = 'merge') {
-    sp(p)
+  function open(p: Incoming, mode: 'merge' | 'replace' = 'merge') {
+    sp({ ...p, baseline: flights })
     sm(mode)
     se('')
     sn('')
   }
   async function apply() {
-    if (!plan) return
+    if (!plan || !preview) return
     void run(async () => {
-      await save(plan.flights, flights)
-      sn('Restore complete. Your log contains ' + plan.flights.length + ' flights.')
+      await save(plan.flights, preview.baseline)
+      setExported(null)
+      sn('Restore complete. Your log contains ' + countFlights(plan.flights.length) + '.')
       sp(null)
       sc(false)
     })
   }
   function exp(csv: boolean) {
+    setExported(null)
     void run(async () => {
       const name =
           'Flightbook-' + new Date().toISOString().replace(/[:.]/g, '-') + (csv ? '.csv' : '.json'),
         type = csv ? 'text/csv;charset=utf-8' : 'application/json',
         text = csv ? csvExport(flights) : await encodeBackup(flights),
         file = new File([text], name, { type })
-      setPrepared(file)
-      if (!navigator.canShare?.({ files: [file] })) download(name, text, type)
+      setExported({ file, source: flights })
+      if (!navigator.canShare?.({ files: [file] })) downloadFile(file)
       sn('Export prepared. Keep the file in a safe location.')
     })
   }
@@ -100,7 +102,7 @@ export default function Transfer({
           removing the app.
         </p>
         <section>
-          <h3>Export all {flights.length} flights</h3>
+          <h3>Export all {countFlights(flights.length)}</h3>
           <div className="card form-rows">
             <button disabled={busy} onClick={() => exp(false)}>
               <Download />
@@ -151,9 +153,9 @@ export default function Transfer({
             }}
           />
           <p className="foot">
-            Review a backup before merging or replacing. Before every restore, the current log is
-            saved as the recovery copy. The next restore replaces that copy. Display settings stay
-            unchanged.
+            Review a backup before merging or replacing. A restore that changes the log saves the
+            previous log as your recovery copy. Restoring an identical log leaves that copy alone.
+            Display settings stay unchanged.
           </p>
         </section>
         {busy && <p role="status">Preparing your data…</p>}
@@ -162,9 +164,11 @@ export default function Transfer({
             {error}
           </p>
         )}
-        {notice && (
+        {(notice || (exported && !prepared)) && (
           <p role="status" className="notice">
-            {notice}
+            {exported && !prepared
+              ? 'The log changed. Export again for an up-to-date file.'
+              : notice}
           </p>
         )}
         {prepared && (
@@ -174,12 +178,7 @@ export default function Transfer({
                 Share / Save to Files
               </button>
             )}
-            <button
-              className="text"
-              onClick={() =>
-                void prepared.text().then((text) => download(prepared.name, text, prepared.type))
-              }
-            >
+            <button className="text" onClick={() => downloadFile(prepared)}>
               Download file
             </button>
           </div>
@@ -221,23 +220,25 @@ export default function Transfer({
               {mode === 'merge' ? (
                 <>
                   <p>
-                    Add {plan.added} new flights. Keep {plan.unchanged} identical entries and{' '}
-                    {plan.conflicts} local entries that differ from the backup.
+                    Add {plan.added} new {plan.added === 1 ? 'flight' : 'flights'}. Keep{' '}
+                    {plan.unchanged} identical entries and {plan.conflicts} local entries that
+                    differ from the backup.
                   </p>
-                  {plan.possibleDuplicates > 0 && (
-                    <p className="warning">
-                      {plan.possibleDuplicates} incoming flights share a route and date with your
-                      log. Their different IDs are preserved.
-                    </p>
-                  )}
                 </>
               ) : (
                 <p>
-                  Replace all {flights.length} flights on this device with the{' '}
-                  {preview.flights.length} flights in this backup.
+                  Replace all {countFlights(preview.baseline.length)} on this device with the{' '}
+                  {countFlights(preview.flights.length)} in this backup.
                 </p>
               )}
-              <strong>Result: {plan.flights.length} flights</strong>
+              {plan.possibleDuplicates > 0 && (
+                <p className="warning">
+                  {plan.possibleDuplicates} incoming{' '}
+                  {plan.possibleDuplicates === 1 ? 'flight shares' : 'flights share'} a route and
+                  date with another flight in the resulting log. Different IDs are preserved.
+                </p>
+              )}
+              <strong>Result: {countFlights(plan.flights.length)}</strong>
             </section>
             {error && (
               <p className="error" role="alert">
@@ -254,12 +255,16 @@ export default function Transfer({
           </div>
           {confirm && (
             <Modal
+              compact
               title="Replace the current log?"
               close={() => {
                 if (!busy) sc(false)
               }}
             >
-              <p>The current log will be available under Recover log from before last restore.</p>
+              <p>
+                If the log changes, its previous contents will be available under Recover log from
+                before last restore.
+              </p>
               {error && (
                 <p className="error" role="alert">
                   {error}

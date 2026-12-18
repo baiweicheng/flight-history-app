@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { ArrowDownUp, CheckCircle2, ChevronRight } from 'lucide-react'
 import {
+  capturedAirport,
   code,
   distance,
   distanceText,
@@ -8,6 +9,7 @@ import {
   durationLabel,
   durationText,
   estimatedMinutes,
+  latestCivilDate,
   makeFlight,
   today,
   validDate,
@@ -137,13 +139,26 @@ export default function FlightForm({
     [busy, sb] = useState(false),
     [error, se] = useState(''),
     [notice, sn] = useState(''),
+    [confirmedOriginDay, confirmOriginDay] = useState(false),
     [more, sm] = useState(!!(existing?.airline || existing?.flightNumber || existing?.notes))
   const change = (next: Partial<typeof form>) => {
     sf({ ...form, ...next })
+    if (next.date !== undefined || next.a !== undefined) confirmOriginDay(false)
     sn('')
   }
   const { a, b, date } = form
-  const valid = !!(a && b && a.id !== b.id && validDate(date) && date <= today())
+  const maximumDay = latestCivilDate()
+  const aheadOfDevice = validDate(date) && date > today() && date <= maximumDay
+  const valid = !!(
+    a &&
+    b &&
+    a.id !== b.id &&
+    validDate(date) &&
+    date <= maximumDay &&
+    (!aheadOfDevice ||
+      confirmedOriginDay ||
+      (existing?.departure === date && existing.origin.id === a.id))
+  )
   // Editing notes or the local date doesn't replace the saved route's evidence.
   const savedTime =
     existing && a?.id === existing.origin.id && b?.id === existing.destination.id
@@ -174,6 +189,7 @@ export default function FlightForm({
       if (another) {
         const next = { a: null, b: null, date, airline: '', flightNumber: '', notes: '' }
         sf(next)
+        confirmOriginDay(false)
         initial.current = next
         sm(false)
         sn('Flight saved. Ready for the next one.')
@@ -241,13 +257,27 @@ export default function FlightForm({
                 type="date"
                 aria-label="Departure date"
                 value={date}
-                max={today()}
+                max={maximumDay}
                 required
                 onChange={(e) => change({ date: e.target.value })}
               />
             </label>
           </div>
           <p className="foot">Use the local calendar date where the flight departed.</p>
+          {aheadOfDevice && !(existing?.departure === date && existing.origin.id === a?.id) && (
+            <label className="card">
+              <input
+                type="checkbox"
+                checked={confirmedOriginDay}
+                onChange={(e) => confirmOriginDay(e.target.checked)}
+              />{' '}
+              This date is ahead of my device. I confirm the flight has already departed on this
+              local date at the origin.
+            </label>
+          )}
+          {validDate(date) && date > maximumDay && (
+            <p className="error">That departure date is still in the future everywhere.</p>
+          )}
         </section>
         {valid && a && b && (
           <section>
@@ -341,7 +371,11 @@ export default function FlightForm({
           field={pick}
           close={() => sp(null)}
           choose={(airport) => {
-            change(pick === 'From' ? { a: airport } : { b: airport })
+            change(
+              pick === 'From'
+                ? { a: capturedAirport(airport, existing?.origin) }
+                : { b: capturedAirport(airport, existing?.destination) },
+            )
             sp(null)
           }}
         />

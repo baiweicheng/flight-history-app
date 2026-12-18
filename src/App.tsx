@@ -26,6 +26,7 @@ import {
   durationText,
   fieldSearch,
   inRange,
+  latestCivilDate,
   routeLabel,
   sorted,
   stats,
@@ -47,6 +48,7 @@ import {
 } from './components'
 import FlightForm from './FlightForm'
 import Transfer from './Transfer'
+import JournalRescue from './JournalRescue'
 import RouteMap from './RouteMap'
 import { useOffline } from './offline'
 
@@ -157,7 +159,7 @@ export default function App() {
   const [form, sform] = useState<FormArgs | null>(null),
     [settings, ssettings] = useState(false),
     [transfer, stransfer] = useState(false),
-    [deleting, sdeleting] = useState<Flight | null>(null),
+    [deleting, sdeleting] = useState<{ flight: Flight; baseline: Flight[] } | null>(null),
     [deleted, sdeleted] = useState<Flight | null>(null),
     [deleteBusy, sdb] = useState(false)
   const [unit, sunit] = useState<Unit>(() =>
@@ -275,7 +277,9 @@ export default function App() {
     )
   const current = new Date().getFullYear(),
     oldest = all.reduce((y, f) => Math.min(y, Number(f.departure.slice(0, 4))), current - 10),
-    years = Array.from({ length: current - oldest + 1 }, (_, i) => current - i)
+    latest = all[0]?.departure > latestCivilDate() ? all[0].departure : latestCivilDate(),
+    newest = Math.max(current, Number(all[0]?.departure.slice(0, 4) || current)),
+    years = Array.from({ length: newest - oldest + 1 }, (_, i) => newest - i)
   const searched = useMemo(
     () => (search.trim() ? filtered.filter((f) => fieldSearch(f, search)) : filtered),
     [filtered, search],
@@ -310,9 +314,9 @@ export default function App() {
   async function persist(flights: Flight[], recovery?: Flight[], expected?: Flight[]) {
     if (!data) throw Error('Local log unavailable.')
     try {
-      await writeData(flights, recovery, expected ?? data.flights)
+      const committed = await writeData(flights, recovery, expected ?? data.flights)
       void navigator.storage?.persist?.().catch(() => {})
-      setData({ flights, recovery: recovery ?? data.recovery })
+      setData(committed)
     } catch (e) {
       try {
         setData(await loadData())
@@ -389,6 +393,7 @@ export default function App() {
               <button className="primary" onClick={() => retry((a) => a + 1)}>
                 Try again
               </button>
+              <JournalRescue />
             </>
           ) : (
             'Opening your flight log…'
@@ -687,7 +692,10 @@ export default function App() {
                     <RotateCcw size={17} />
                     Add return flight
                   </button>
-                  <button className="danger" onClick={() => sdeleting(f)}>
+                  <button
+                    className="danger"
+                    onClick={() => sdeleting({ flight: f, baseline: data.flights })}
+                  >
                     <Trash2 size={17} />
                     Delete flight
                   </button>
@@ -734,6 +742,7 @@ export default function App() {
         <RangeSheet
           range={range}
           years={years}
+          latest={latest}
           apply={chooseRange}
           close={() => sRangeSheet(false)}
         />
@@ -806,7 +815,7 @@ export default function App() {
               flights={data.flights}
               recovery={data.recovery}
               save={async (f, r) => {
-                await persist(f, r)
+                await persist(f, r, r)
                 sdeleted(null)
               }}
               close={() => stransfer(false)}
@@ -827,15 +836,22 @@ export default function App() {
             className="danger-button"
             disabled={deleteBusy}
             onClick={() => {
-              const last = deleting
+              const { flight: last, baseline } = deleting
               sdb(true)
-              void persist(data.flights.filter((f) => f.id !== last.id))
+              void persist(
+                baseline.filter((f) => f.id !== last.id),
+                undefined,
+                baseline,
+              )
                 .then(() => {
                   sdeleted(last)
                   sdeleting(null)
                   afterSheets(goBack)
                 })
-                .catch(showError)
+                .catch((error) => {
+                  sdeleting(null)
+                  showError(error)
+                })
                 .finally(() => sdb(false))
             }}
           >

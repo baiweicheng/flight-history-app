@@ -1,3 +1,4 @@
+import { APP_VERSION } from './release'
 /**
  * The native app's v1 file is also the web app's portable, lossless backup.
  * Store flight snapshots as-is: coordinates, civil dates, captured measurements,
@@ -203,21 +204,44 @@ export async function encodeBackup(flights: Flight[]): Promise<string> {
   const payload = nativeJSON(flights)
   sizeOK(payload)
   const digest = await checksum(payload)
-  const exportedAt = now()
+  const at = now()
+  let result = backupWrapper(payload, digest, at)
+  // Close to the native limit, whole-second export time preserves a truthful
+  // timestamp and uses the space guaranteed at write time.
+  if (utf8Size(result) > MAX_BYTES) result = backupWrapper(payload, digest, Math.trunc(at))
+  sizeOK(result)
+  return result
+}
+
+function backupWrapper(payload: string, digest: string, exportedAt: number) {
   if (!validTimestamp(exportedAt)) throw new Error(INVALID_BACKUP)
-  const result =
-    '{"appVersion":"2.0","checksum":"' +
+  return (
+    '{"appVersion":"' +
+    APP_VERSION +
+    '","checksum":"' +
     digest +
     '","exportedAt":' +
     nativeNumber(exportedAt) +
     ',"flights":' +
     payload +
     ',"format":"flightbook","schemaVersion":1}'
-  sizeOK(result)
-  return result
+  )
 }
 
-function equivalent(a: Flight[], b: Flight[]): boolean {
+// Keep every saved edit and merged restore exportable by either v1 app. Account
+// for the UTF-8 envelope too, not just the number of JavaScript characters.
+// Twelve digits cover every supported whole-second Foundation timestamp.
+// For ordinary small logs, the cheap UTF-16 bound proves the limit without
+// allocating a second potentially large buffer.
+const utf8Size = (s: string) =>
+  s.length * 3 <= MAX_BYTES ? s.length * 3 : encoder.encode(s).byteLength
+function portableSize(flights: Flight[]): number {
+  return utf8Size(backupWrapper(nativeJSON(flights), '0'.repeat(64), 252000000000))
+}
+
+export function equivalent(a: Flight[], b: Flight[]): boolean {
+  if (a === b) return true
+  if (a.length !== b.length) return false
   // Order is presentation; changing a note/coordinate/provenance row is not.
   return nativeJSON(sorted(a)) === nativeJSON(sorted(b))
 }
@@ -227,7 +251,7 @@ export function restorePlan(existing: Flight[], incoming: Flight[], mode: 'merge
   ensureList(incoming)
   const byId = new Map(existing.map((f) => [f.id.toUpperCase(), f]))
   const signature = (f: Flight) => JSON.stringify([f.origin.id, f.destination.id, f.departure])
-  const originalRoutes = new Set(existing.map(signature))
+  const retainedRoutes = new Set(mode === 'merge' ? existing.map(signature) : [])
   const result = [...existing]
   let added = 0,
     unchanged = 0,
@@ -240,8 +264,14 @@ export function restorePlan(existing: Flight[], incoming: Flight[], mode: 'merge
       else conflicts++
     } else {
       added++
-      if (originalRoutes.has(signature(f))) possibleDuplicates++
       result.push(f)
+    }
+    // Only compare entries that survive the selected mode. Count the second
+    // and later distinct UUIDs on one directed route/date; never collapse them.
+    if (mode === 'replace' || !old) {
+      const key = signature(f)
+      if (retainedRoutes.has(key)) possibleDuplicates++
+      retainedRoutes.add(key)
     }
   }
   return {
@@ -320,7 +350,7 @@ export function csvExport(flights: Flight[]): string {
   return [headers.map((v) => quote(v)).join(','), ...rows].join('\r\n') + '\r\n'
 }
 
-function openJournal(): Promise<IDBDatabase> {
+function openJournal(rescueOnly = false): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     if (!globalThis.indexedDB) {
       reject(new Error('Durable storage is unavailable in this browser. No changes were saved.'))
@@ -338,7 +368,7 @@ function openJournal(): Promise<IDBDatabase> {
     }
     req.onerror = () => reject(req.error || new Error(STATE_ERROR))
     req.onupgradeneeded = (e) => {
-      if (e.oldVersion !== 0 || blocked) {
+      if (rescueOnly || e.oldVersion !== 0 || blocked) {
         req.transaction?.abort()
         return
       }
@@ -404,6 +434,41 @@ async function transact(mutator?: (current: StoredState) => StoredState): Promis
   }
 }
 
+/** Inspect each v1 snapshot independently for explicit rescue. Never creates or writes a journal. */
+export async function readRescueCopies(): Promise<
+  { source: 'current' | 'recovery'; flights: Flight[] }[]
+> {
+  const db = await openJournal(true)
+  try {
+    return await new Promise((resolve, reject) => {
+      const tx = db.transaction(STORE, 'readonly'),
+        request = tx.objectStore(STORE).get(KEY)
+      const copies: { source: 'current' | 'recovery'; flights: Flight[] }[] = []
+      tx.onabort = () => reject(tx.error || new Error(STATE_ERROR))
+      tx.oncomplete = () => resolve(copies)
+      request.onsuccess = () => {
+        const row: unknown = request.result
+        if (!row || typeof row !== 'object' || !('schemaVersion' in row) || row.schemaVersion !== 1)
+          return
+        for (const [source, key] of [
+          ['current', 'flights'],
+          ['recovery', 'recovery'],
+        ] as const) {
+          const value = (row as Record<string, unknown>)[key]
+          try {
+            ensureList(value)
+            copies.push({ source, flights: sorted(value) })
+          } catch {
+            /* Never partially reconstruct a damaged snapshot. */
+          }
+        }
+      }
+    })
+  } finally {
+    db.close()
+  }
+}
+
 export async function loadData(): Promise<DataState> {
   const s = await transact()
   return { flights: sorted(s.flights), recovery: s.recovery === null ? null : sorted(s.recovery) }
@@ -414,20 +479,29 @@ export async function writeData(
   flights: Flight[],
   recovery?: Flight[],
   expected?: Flight[],
-): Promise<void> {
+): Promise<DataState> {
   ensureList(flights)
   if (recovery !== undefined) ensureList(recovery)
   if (expected !== undefined) ensureList(expected)
-  await transact((current) => {
+  const nextBytes = portableSize(flights)
+  const state = await transact((current) => {
     if (
       (expected !== undefined && !equivalent(current.flights, expected)) ||
       (recovery !== undefined && !equivalent(current.flights, recovery))
     )
       throw new Error(STALE)
+    if (nextBytes > MAX_BYTES && nextBytes >= portableSize(current.flights))
+      throw new Error(
+        'This change would exceed the 32 MiB backup limit. Nothing was saved. Keep your separate backups or shorten large notes.',
+      )
+    // Restoring the same content a second time must not discard the only
+    // useful pre-restore recovery copy. Allow an older oversized log to shrink.
+    if (recovery !== undefined && equivalent(current.flights, flights)) return current
     return {
       schemaVersion: 1,
       flights: sorted(flights),
       recovery: recovery === undefined ? current.recovery : current.flights,
     }
   })
+  return { flights: state.flights, recovery: state.recovery }
 }
