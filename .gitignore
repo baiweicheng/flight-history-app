@@ -1,11 +1,11 @@
-# Local project instructions, discussion memory, planning, and design references.
+# Private project context and local-only data
 /.project-context/
 /AGENTS.md
-
-# Local build and test products.
-/.build/
-/DerivedData/
-/TestResults/
-*.xcuserstate
-xcuserdata/
 .DS_Store
+node_modules/
+dist/
+playwright-report/
+test-results/
+.env
+.env.*
+!*.example

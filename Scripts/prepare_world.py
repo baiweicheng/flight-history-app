@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Convert a Natural Earth / atlas TopoJSON file (or reference HTML) into native Mercator rings."""
+"""Convert a Natural Earth / atlas TopoJSON file (or reference HTML) into Flightbook’s offline Mercator rings."""
 import json, re, math, sys
 from pathlib import Path
 if len(sys.argv) != 2:
@@ -25,5 +25,5 @@ for g in topo['objects']['features']['geometries']:
     if g['properties']['id']=='ATA': continue
     polys=[g['arcs']] if g['type']=='Polygon' else g['arcs']
     rings.extend(ring(r) for poly in polys for r in poly)
-Path('Flightbook/Resources/world.json').write_text(json.dumps(rings,separators=(',',':')))
+Path('public/data/world.json').write_text(json.dumps(rings,separators=(',',':')))
 print(f'Bundled {len(rings)} offline map rings')
