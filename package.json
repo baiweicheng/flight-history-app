@@ -8,7 +8,7 @@
   },
   "scripts": {
     "dev": "vite",
-    "build": "tsc --noEmit && vite build",
+    "build": "tsc --noEmit && vite build && node Scripts/verify-precache.mjs",
     "preview": "vite preview",
     "test": "vitest run",
     "test:e2e": "playwright test"
@@ -30,5 +30,10 @@
     "vite": "^7.2.0",
     "vite-plugin-pwa": "^1.1.0",
     "vitest": "^4.0.0"
+  },
+  "overrides": {
+    "workbox-build": {
+      "glob": "15.0.8"
+    }
   }
 }
