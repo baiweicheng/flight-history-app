@@ -34,6 +34,9 @@ test('first use and an empty date filter are different; a lone route is singular
   await p.goto('/')
   for (const target of ['Flights', 'Map']) {
     await nav(p, target)
+    await expect(p.getByRole('banner', { name: 'Flightbook actions' })).toBeVisible()
+    if (target === 'Flights')
+      await expect(p.getByRole('heading', { level: 2, name: '0 flights' })).toBeVisible()
     await expect(p.getByRole('heading', { name: 'Your story starts here' })).toBeVisible()
     await expect(button(p, 'Show all time')).toHaveCount(0)
   }

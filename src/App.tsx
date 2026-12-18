@@ -404,7 +404,7 @@ export default function App() {
   return (
     <>
       <div className="shell">
-        <div className="toolbar">
+        <header className="toolbar" aria-label="Flightbook actions">
           {screen ? (
             <>
               <button className="text" onClick={goBack}>
@@ -432,7 +432,7 @@ export default function App() {
               </button>
             </>
           )}
-        </div>
+        </header>
         <main id="main-content" tabIndex={-1}>
           {!screen && nav.tab === 'Overview' && (
             <div className="stack">
@@ -478,9 +478,9 @@ export default function App() {
                 placeholder="Airport, city, or flight"
               />
               <section>
-                <h3>
+                <h2 className="eyebrow">
                   {searched.length} {searched.length === 1 ? 'flight' : 'flights'}
-                </h3>
+                </h2>
                 {searched.length > 0 ? (
                   showRows(searched)
                 ) : search ? (
@@ -683,7 +683,7 @@ export default function App() {
                 </section>
                 {f.notes && (
                   <section>
-                    <h3>Notes</h3>
+                    <h2 className="eyebrow">Notes</h2>
                     <p className="card preserve">{f.notes}</p>
                   </section>
                 )}
