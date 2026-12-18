@@ -1,7 +1,7 @@
 import { APP_VERSION } from './release'
 import { drillRows, type Criterion } from './drill'
 import { afterSheets } from './dialog-history'
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import {
   CalendarDays,
   ChevronLeft,
@@ -81,7 +81,7 @@ type FormArgs = { existing?: Flight; returnFrom?: Flight }
 function StatChart({ months }: { months: number[] }) {
   const max = Math.max(1, ...months)
   return (
-    <section className="card">
+    <section className="card chart-card">
       <h2>Flights by month</h2>
       <ol className="chart" aria-label="Flights by month">
         {months.map((n, i) => {
@@ -90,13 +90,33 @@ function StatChart({ months }: { months: number[] }) {
             <li
               key={i}
               aria-label={
-                date.toLocaleDateString(undefined, { month: 'long' }) + ': ' + n + ' flights'
+                date.toLocaleDateString(undefined, { month: 'long' }) +
+                ': ' +
+                n +
+                (n === 1 ? ' flight' : ' flights')
               }
             >
               <div className="chart-track">
-                <span style={{ height: (n / max) * 80 + '%' }}>{n > 0 && <b>{n}</b>}</span>
+                <span
+                  style={
+                    {
+                      '--chart-x': (n / max) * 100 + '%',
+                      '--chart-y': (n / max) * 80 + '%',
+                    } as CSSProperties
+                  }
+                >
+                  {n > 0 && <b>{n}</b>}
+                </span>
               </div>
-              <small aria-hidden>{date.toLocaleDateString(undefined, { month: 'narrow' })}</small>
+              <small aria-hidden className="chart-narrow">
+                {date.toLocaleDateString(undefined, { month: 'narrow' })}
+              </small>
+              <small aria-hidden className="chart-short">
+                {date.toLocaleDateString(undefined, { month: 'short' })}
+              </small>
+              <span aria-hidden className="chart-count">
+                {n}
+              </span>
             </li>
           )
         })}
@@ -414,7 +434,11 @@ export default function App() {
               <Heading title="A life in flight" sub="Every journey adds to your story." />
               {filter}
               {!filtered.length ? (
-                <Empty filtered={!!all.length} add={() => showForm()} />
+                <Empty
+                  filtered={!!all.length}
+                  add={() => showForm()}
+                  reset={() => chooseRange({ kind: 'all' })}
+                />
               ) : (
                 <>
                   <Metrics s={s} unit={unit} />
@@ -460,7 +484,11 @@ export default function App() {
                     <p>Try another airport, city or flight.</p>
                   </div>
                 ) : (
-                  <Empty filtered add={() => showForm()} />
+                  <Empty
+                    filtered={!!all.length}
+                    add={() => showForm()}
+                    reset={() => chooseRange({ kind: 'all' })}
+                  />
                 )}
               </section>
               <p className="foot">Each takeoff-to-landing leg is a separate flight.</p>
@@ -471,14 +499,21 @@ export default function App() {
               <Heading title="Your world" sub="One journey at a time." />
               {filter}
               {!filtered.length ? (
-                <Empty filtered add={() => showForm()} />
+                <Empty
+                  filtered={!!all.length}
+                  add={() => showForm()}
+                  reset={() => chooseRange({ kind: 'all' })}
+                />
               ) : (
                 <>
                   <section>
                     <div className="section-line">
                       <h2>
                         {group?.label ??
-                          filtered.length + ' flights · ' + s.routes.length + ' routes'}
+                          filtered.length +
+                            (filtered.length === 1 ? ' flight · ' : ' flights · ') +
+                            s.routes.length +
+                            (s.routes.length === 1 ? ' route' : ' routes')}
                       </h2>
                       {group && (
                         <button
@@ -578,7 +613,8 @@ export default function App() {
                       height={250}
                     />
                     <p className="foot">
-                      {annual.routes.length} routes · {annual.airportCount} airports
+                      {annual.routes.length} {annual.routes.length === 1 ? 'route' : 'routes'} ·{' '}
+                      {annual.airportCount} {annual.airportCount === 1 ? 'airport' : 'airports'}
                     </p>
                   </section>
                   <p className="foot">
@@ -780,6 +816,7 @@ export default function App() {
       )}
       {deleting && (
         <Modal
+          compact
           title="Delete this flight?"
           close={() => {
             if (!deleteBusy) sdeleting(null)
@@ -807,7 +844,12 @@ export default function App() {
         </Modal>
       )}
       {message && (
-        <Modal title="Couldn’t save your change" close={() => setMessage('')} closeLabel="OK">
+        <Modal
+          compact
+          title="Couldn’t save your change"
+          close={() => setMessage('')}
+          closeLabel="OK"
+        >
           <p role="alert">{message}</p>
         </Modal>
       )}

@@ -4,6 +4,8 @@ import {
   code,
   distance,
   distanceText,
+  duration,
+  durationLabel,
   durationText,
   estimatedMinutes,
   makeFlight,
@@ -63,7 +65,12 @@ function AirportPicker({
   return (
     <Modal title={field + ' airport'} close={close}>
       <div className="stack">
-        <SearchInput value={q} onChange={sq} placeholder="Search airports by code, city, or name" />
+        <SearchInput
+          value={q}
+          onChange={sq}
+          placeholder="Search airports by code, city, or name"
+          focusOnOpen
+        />
         {loading ? (
           <p role="status">Searching airports…</p>
         ) : error ? (
@@ -137,6 +144,11 @@ export default function FlightForm({
   }
   const { a, b, date } = form
   const valid = !!(a && b && a.id !== b.id && validDate(date) && date <= today())
+  // Editing notes or the local date doesn't replace the saved route's evidence.
+  const savedTime =
+    existing && a?.id === existing.origin.id && b?.id === existing.destination.id
+      ? duration(existing)
+      : null
   const dirty = JSON.stringify(initial.current) !== JSON.stringify(form)
   const cancel = () => {
     if (!busy) {
@@ -244,11 +256,18 @@ export default function FlightForm({
                 Route distance<strong>{distanceText(distance(a, b), unit)}</strong>
               </p>
               <p>
-                Estimated airborne time
-                <strong>~ {durationText(estimatedMinutes(distance(a, b)))}</strong>
+                {savedTime ? durationLabel(savedTime) : 'Estimated airborne time'}
+                <strong>
+                  {!savedTime || savedTime.kind === 'estimated' ? '~ ' : ''}
+                  {durationText(savedTime?.value ?? estimatedMinutes(distance(a, b)))}
+                </strong>
               </p>
             </div>
-            <p className="foot">A distance-based planning estimate, excluding taxi and layovers.</p>
+            <p className="foot">
+              {savedTime
+                ? 'Saved airborne time from ' + savedTime.provider + ' (' + savedTime.version + ').'
+                : 'A distance-based planning estimate, excluding taxi and layovers.'}
+            </p>
           </section>
         )}
         <section className="card form-rows">
@@ -328,7 +347,12 @@ export default function FlightForm({
         />
       )}
       {discard && (
-        <Modal title="Discard unsaved changes?" close={() => sd(false)} closeLabel="Keep editing">
+        <Modal
+          compact
+          title="Discard unsaved changes?"
+          close={() => sd(false)}
+          closeLabel="Keep editing"
+        >
           <p>Your edits to this flight haven’t been saved.</p>
           <button className="danger-button" onClick={close}>
             Discard changes

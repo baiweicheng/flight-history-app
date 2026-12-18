@@ -872,3 +872,165 @@ strong {
     width: 0;
   }
 }
+
+/* Adapt to available space measured in the reader's font size, not just viewport
+   pixels. An iPhone at large Dynamic Type needs a different composition. */
+.shell {
+  container-type: inline-size;
+}
+.chart-card {
+  container-type: inline-size;
+}
+.chart-track span {
+  height: var(--chart-y);
+}
+.chart-short,
+.chart-count {
+  display: none;
+}
+@container (min-width: 27rem) {
+  .chart-narrow {
+    display: none;
+  }
+  .chart-short {
+    display: block;
+  }
+}
+@container (max-width: 16rem) {
+  .chart {
+    height: auto;
+    flex-direction: column;
+    gap: 0.38rem;
+  }
+  .chart li {
+    display: grid;
+    grid-template-columns: 3.7ch minmax(0, 1fr) auto;
+    column-gap: 0.5rem;
+    align-items: center;
+    text-align: start;
+    min-height: 1.4rem;
+  }
+  .chart-short {
+    display: block;
+    margin: 0;
+    grid-column: 1;
+    grid-row: 1;
+  }
+  .chart-narrow,
+  .chart-track b {
+    display: none;
+  }
+  .chart-track {
+    grid-column: 2;
+    height: 0.55rem;
+    align-items: center;
+    justify-content: flex-start;
+    border: 0;
+    border-radius: 8px;
+    background: var(--wash);
+  }
+  .chart-track span {
+    width: var(--chart-x);
+    height: 100%;
+    border-radius: inherit;
+  }
+  .chart-count {
+    display: block;
+    grid-column: 3;
+    min-width: 1.5ch;
+    text-align: end;
+    font-variant-numeric: tabular-nums;
+  }
+}
+@container (max-width: 18rem) {
+  .flight-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    justify-items: stretch;
+    row-gap: 0.42rem;
+  }
+  .flight-row .row-icon {
+    display: none;
+  }
+  .flight-row .trailing {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0.15rem 0.7rem;
+    max-width: none;
+    font-size: 0.83rem;
+    text-align: start;
+    color: var(--muted);
+  }
+  .flight-row .trailing small {
+    margin: 0;
+  }
+  .toolbar:has(.toolbar-title) {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0.12rem 0.3rem;
+  }
+  .toolbar .toolbar-title {
+    grid-column: 1 / -1;
+    grid-row: 1;
+  }
+  .toolbar:has(.toolbar-title) > :first-child {
+    grid-column: 1;
+    justify-self: start;
+  }
+  .toolbar:has(.toolbar-title) > :last-child {
+    grid-column: 2;
+    justify-self: end;
+  }
+  .toolbar:has(.toolbar-title) > button {
+    white-space: nowrap;
+    padding: 0.22rem 0.15rem;
+  }
+  .section-line {
+    flex-wrap: wrap;
+  }
+  .form-rows > p {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: center;
+    gap: 0.14rem;
+  }
+  .form-rows > p strong {
+    text-align: start;
+  }
+}
+@container (max-width: 15rem) {
+  .modalbody {
+    padding-inline-start: 0.5rem;
+    padding-inline-end: 0.5rem;
+  }
+  .modal .form-rows {
+    padding-inline: 0.38rem;
+  }
+  .picker-list button {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: 0.15rem;
+  }
+  .picker-list strong {
+    max-width: none;
+  }
+}
+.modal--compact {
+  height: fit-content;
+  min-height: 0;
+}
+.modal--compact .modalbody {
+  padding-bottom: max(1.5rem, calc(0.75rem + env(safe-area-inset-bottom)));
+}
+.tabbar button {
+  min-height: clamp(44px, 3.1rem, 64px);
+}
+.search:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.search input:focus-visible {
+  outline: none;
+}

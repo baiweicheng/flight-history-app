@@ -38,7 +38,15 @@ export function Heading({ title, sub }: { title: string; sub: string }) {
     </header>
   )
 }
-export function Empty({ filtered, add }: { filtered: boolean; add: () => void }) {
+export function Empty({
+  filtered,
+  add,
+  reset,
+}: {
+  filtered: boolean
+  add: () => void
+  reset?: () => void
+}) {
   return (
     <section className="empty">
       <div className="empty-logo">
@@ -50,6 +58,11 @@ export function Empty({ filtered, add }: { filtered: boolean; add: () => void })
           ? 'Try another date range or add a past flight.'
           : 'Log a journey with just two airports and a date. Your history stays on this device.'}
       </p>
+      {filtered && reset && (
+        <button className="text" onClick={reset}>
+          Show all time
+        </button>
+      )}
       <button className="primary" onClick={add}>
         <Plus size={17} />
         Add a flight
@@ -62,12 +75,14 @@ export function Modal({
   children,
   close,
   action,
+  compact = false,
   closeLabel = 'Cancel',
 }: {
   title: string
   children: ReactNode
   close: () => void
   action?: ReactNode
+  compact?: boolean
   closeLabel?: string
 }) {
   const ref = useRef<HTMLDialogElement>(null),
@@ -77,6 +92,7 @@ export function Modal({
     const el = ref.current!,
       old = document.activeElement as HTMLElement | null
     el.showModal()
+    el.querySelector<HTMLElement>('[data-sheet-autofocus]')?.focus({ preventScroll: true })
     const detach = attachSheet(() => latest.current())
     return () => {
       detach()
@@ -87,9 +103,18 @@ export function Modal({
   return (
     <dialog
       ref={ref}
-      className="modal"
+      className={compact ? 'modal modal--compact' : 'modal'}
       aria-label={title}
+      onKeyDown={(e) => {
+        // Browser search controls and nested React dialogs otherwise disagree about
+        // Escape: some clear the search, others also dismiss its parent editor.
+        if (e.key !== 'Escape' || e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return
+        e.preventDefault()
+        e.stopPropagation()
+        latest.current()
+      }}
       onCancel={(e) => {
+        e.stopPropagation()
         e.preventDefault()
         latest.current()
       }}
@@ -311,11 +336,14 @@ export function SearchInput({
   value,
   onChange,
   placeholder,
+  focusOnOpen = false,
 }: {
   value: string
   onChange: (v: string) => void
   placeholder: string
+  focusOnOpen?: boolean
 }) {
+  const input = useRef<HTMLInputElement>(null)
   return (
     <label className="search">
       <svg
@@ -332,13 +360,22 @@ export function SearchInput({
       </svg>
       <input
         type="search"
+        ref={input}
+        data-sheet-autofocus={focusOnOpen || undefined}
         aria-label={placeholder}
         placeholder={placeholder}
         value={value}
         onChange={(e) => onChange(e.target.value)}
       />
       {value && (
-        <button type="button" aria-label="Clear search" onClick={() => onChange('')}>
+        <button
+          type="button"
+          aria-label="Clear search"
+          onClick={() => {
+            onChange('')
+            input.current?.focus()
+          }}
+        >
           <X size={15} />
         </button>
       )}
