@@ -4,6 +4,8 @@ A private, offline-first log of past flights, designed for the iPhone Home Scree
 
 **[Set up Oracle Cloud, install on iPhone, and move an existing log →](docs/ORACLE_AND_IPHONE.md)**
 
+**[What was fixed and tested in 2.0.1 →](docs/RELEASE_AUDIT.md)**
+
 **[Architecture, data sources and release checks →](docs/ARCHITECTURE.md)**
 
 ## Get going
