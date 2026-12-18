@@ -97,6 +97,7 @@ export default function RouteMap({
   )
   const paths = useMemo(() => makePaths(flights), [signature])
   const shapes = useMemo(() => paths.map(drawable), [paths])
+  const polar = shapes.some((shape) => !!shape.polar)
   const rawSelected = selected === undefined ? localSelected : selected
   const active = paths.find((p) => p.id === rawSelected)?.id ?? null
   const onSelectRef = useRef(onSelect)
@@ -313,87 +314,95 @@ export default function RouteMap({
   const title =
     'Flight connections map, ' + paths.length + ' ' + (paths.length === 1 ? 'route.' : 'routes.')
   return (
-    <div
-      ref={host}
-      className={'route-map' + (interactive ? ' route-map--interactive' : '')}
-      style={{ height }}
-      data-testid="routeMap"
-    >
-      <canvas
-        ref={canvas}
-        className="route-map__canvas"
-        role="img"
-        tabIndex={interactive ? 0 : undefined}
-        aria-label={
-          title +
-          ' Zoom ' +
-          Math.round(camera.zoom * 100) +
-          ' percent.' +
-          (interactive ? ' Explore using the route list, Focus routes and zoom buttons.' : '')
-        }
-        onPointerDown={down}
-        onPointerMove={drag}
-        onPointerUp={(e) => end(e)}
-        onPointerCancel={(e) => end(e, true)}
-        onLostPointerCapture={(e) => end(e, true)}
-        onKeyDown={(e) => {
-          if (!interactive) return
-          if (e.key === '+' || e.key === '=') buttonZoom(1.5)
-          else if (e.key === '-') buttonZoom(1 / 1.5)
-          else if (e.key === 'Home') select(null)
-          else if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key)) {
-            stop()
-            place(
-              pan(
-                current.current,
-                e.key === 'ArrowLeft' ? 45 : e.key === 'ArrowRight' ? -45 : 0,
-                e.key === 'ArrowUp' ? 45 : e.key === 'ArrowDown' ? -45 : 0,
-                size,
-              ),
-            )
-          } else return
-          e.preventDefault()
-        }}
+    <>
+      <div
+        ref={host}
+        className={'route-map' + (interactive ? ' route-map--interactive' : '')}
+        style={{ height }}
+        data-testid="routeMap"
       >
-        {title}
-      </canvas>
-      {failed && (
-        <button className="route-map__retry" onClick={() => setRetry((x) => x + 1)}>
-          Basemap unavailable. Retry
-        </button>
-      )}
-      {interactive && (
-        <div className="route-map__controls">
-          <button
-            type="button"
-            className="route-map__focus"
-            data-testid="focusRoutes"
-            onClick={() => select(null)}
-          >
-            <Maximize2 size={16} aria-hidden="true" />
-            Focus routes
+        <canvas
+          ref={canvas}
+          className="route-map__canvas"
+          role="img"
+          tabIndex={interactive ? 0 : undefined}
+          aria-label={
+            title +
+            ' Zoom ' +
+            Math.round(camera.zoom * 100) +
+            ' percent.' +
+            (interactive ? ' Explore using the route list, Focus routes and zoom buttons.' : '') +
+            (polar ? ' Dashed portions extend beyond the polar map limit.' : '')
+          }
+          onPointerDown={down}
+          onPointerMove={drag}
+          onPointerUp={(e) => end(e)}
+          onPointerCancel={(e) => end(e, true)}
+          onLostPointerCapture={(e) => end(e, true)}
+          onKeyDown={(e) => {
+            if (!interactive) return
+            if (e.key === '+' || e.key === '=') buttonZoom(1.5)
+            else if (e.key === '-') buttonZoom(1 / 1.5)
+            else if (e.key === 'Home') select(null)
+            else if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key)) {
+              stop()
+              place(
+                pan(
+                  current.current,
+                  e.key === 'ArrowLeft' ? 45 : e.key === 'ArrowRight' ? -45 : 0,
+                  e.key === 'ArrowUp' ? 45 : e.key === 'ArrowDown' ? -45 : 0,
+                  size,
+                ),
+              )
+            } else return
+            e.preventDefault()
+          }}
+        >
+          {title}
+        </canvas>
+        {failed && (
+          <button className="route-map__retry" onClick={() => setRetry((x) => x + 1)}>
+            Basemap unavailable. Retry
           </button>
-          <div className="route-map__zoom">
+        )}
+        {interactive && (
+          <div className="route-map__controls">
             <button
               type="button"
-              aria-label="Zoom in"
-              data-testid="zoomIn"
-              onClick={() => buttonZoom(1.5)}
+              className="route-map__focus"
+              data-testid="focusRoutes"
+              onClick={() => select(null)}
             >
-              <Plus size={19} aria-hidden="true" />
+              <Maximize2 size={16} aria-hidden="true" />
+              Focus routes
             </button>
-            <span aria-hidden="true" />
-            <button
-              type="button"
-              aria-label="Zoom out"
-              data-testid="zoomOut"
-              onClick={() => buttonZoom(1 / 1.5)}
-            >
-              <Minus size={19} aria-hidden="true" />
-            </button>
+            <div className="route-map__zoom">
+              <button
+                type="button"
+                aria-label="Zoom in"
+                data-testid="zoomIn"
+                onClick={() => buttonZoom(1.5)}
+              >
+                <Plus size={19} aria-hidden="true" />
+              </button>
+              <span aria-hidden="true" />
+              <button
+                type="button"
+                aria-label="Zoom out"
+                data-testid="zoomOut"
+                onClick={() => buttonZoom(1 / 1.5)}
+              >
+                <Minus size={19} aria-hidden="true" />
+              </button>
+            </div>
           </div>
-        </div>
+        )}
+      </div>
+      {polar && (
+        <p className="foot route-map__polar-note">
+          Dashed sections continue beyond the map’s 85° polar limit.
+        </p>
       )}
-    </div>
+    </>
   )
 }

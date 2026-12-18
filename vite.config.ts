@@ -25,6 +25,8 @@ export default defineConfig({
         ],
       },
       workbox: {
+        inlineWorkboxRuntime: true,
+        importScripts: ['/update-guard.js'],
         globPatterns: ['**/*.{html,js,css,json,png,svg,webmanifest}'],
         maximumFileSizeToCacheInBytes: 25 * 1024 * 1024,
         navigateFallback: '/index.html',

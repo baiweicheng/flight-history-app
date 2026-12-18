@@ -136,12 +136,22 @@ export function makePaths(flights: Flight[]): RoutePath[] {
   })
 }
 
+export function polarSegment(a: Point, b: Point) {
+  return (a.y <= 1e-9 && b.y <= 1e-9) || (a.y >= 1 - 1e-9 && b.y >= 1 - 1e-9)
+}
+
+// A wide, short map cannot fit a polar journey at the portrait zoom floor.
+const minZoom = (s: Size) => 0.65 * Math.min(1, Math.max(1, s.height) / Math.max(1, s.width))
 export function constrain(c: Camera, s: Size): Camera {
-  const zoom = clamp(c.zoom, 0.65, 80),
-    half = s.height / Math.max(1, 2 * s.width * zoom)
+  const zoom = clamp(c.zoom, minZoom(s), 80),
+    scale = Math.max(1, s.width * zoom),
+    // Leave room for the map frame and controls when the route reaches a projection
+    // limit. Clamping to the raw world box puts entire polar segments on a clipped edge.
+    lo = (s.height / 2 - Math.min(35, s.height / 4)) / scale,
+    hi = 1 - (s.height / 2 - Math.min(90, s.height / 3)) / scale
   return {
     zoom,
-    center: { x: c.center.x, y: half >= 0.5 ? 0.5 : clamp(c.center.y, half, 1 - half) },
+    center: { x: c.center.x, y: lo > hi ? 0.5 : clamp(c.center.y, lo, hi) },
   }
 }
 
@@ -161,7 +171,7 @@ export function fit(paths: RoutePath[], s: Size, bottomInset = 90): Camera {
     Math.max(40, s.width - 85) / Math.max(0.015, right - left),
     Math.max(50, s.height - 35 - bottomInset) / Math.max(0.015, bottom - top),
   )
-  const zoom = clamp(scale / s.width, 0.65, 80)
+  const zoom = clamp(scale / s.width, minZoom(s), 80)
   return constrain(
     {
       zoom,
@@ -183,7 +193,7 @@ export function screen(point: Point, c: Camera, s: Size, copy = 0): Point {
 }
 
 export function zoomAt(c: Camera, factor: number, anchor: Point, s: Size): Camera {
-  const zoom = clamp(c.zoom * factor, 0.65, 80)
+  const zoom = clamp(c.zoom * factor, minZoom(s), 80)
   if (s.width <= 0) return c
   const shift = (1 / c.zoom - 1 / zoom) / s.width
   return constrain(

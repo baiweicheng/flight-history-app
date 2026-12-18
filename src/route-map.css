@@ -141,3 +141,26 @@ button.route-map__focus {
     -webkit-backdrop-filter: none;
   }
 }
+/* In short Safari windows and landscape, preserve space outside the map to scroll
+   without panning and keep the controls clear of the fixed bottom navigation. */
+@media (orientation: portrait) and (max-height: 720px) {
+  .route-map--interactive {
+    max-height: clamp(160px, calc(100svh - 23.5rem - env(safe-area-inset-bottom)), 355px);
+  }
+}
+@media (orientation: landscape) and (max-height: 560px) {
+  .route-map--interactive {
+    max-height: clamp(
+      140px,
+      calc(100svh - 10rem - env(safe-area-inset-top) - env(safe-area-inset-bottom)),
+      275px
+    );
+  }
+}
+
+@media (orientation: landscape) and (max-height: 560px) {
+  .route-map--interactive .route-map__controls {
+    inset: 12px 12px auto;
+    align-items: flex-start;
+  }
+}

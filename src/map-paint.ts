@@ -1,5 +1,13 @@
 import { code, type Airport } from './core'
-import { copies, screen, type Camera, type Size, type RoutePath, type Point } from './map-geometry'
+import {
+  copies,
+  screen,
+  polarSegment,
+  type Camera,
+  type Size,
+  type RoutePath,
+  type Point,
+} from './map-geometry'
 
 let geography: Promise<Path2D> | undefined
 
@@ -28,9 +36,24 @@ export function landGeometry(): Promise<Path2D> {
 }
 
 export function drawable(route: RoutePath) {
-  const line = new Path2D()
-  route.points.forEach(({ x, y }, i) => (i ? line.lineTo(x, y) : line.moveTo(x, y)))
-  return { route, line }
+  const line = new Path2D(),
+    polar = new Path2D()
+  let clipped = false
+  const [first] = route.points
+  line.moveTo(first.x, first.y)
+  polar.moveTo(first.x, first.y)
+  for (let i = 1; i < route.points.length; i++) {
+    const p = route.points[i]
+    if (polarSegment(route.points[i - 1], p)) {
+      clipped = true
+      polar.lineTo(p.x, p.y)
+      line.moveTo(p.x, p.y)
+    } else {
+      line.lineTo(p.x, p.y)
+      polar.moveTo(p.x, p.y)
+    }
+  }
+  return { route, line, polar: clipped ? polar : null }
 }
 interface Ink {
   ocean: string
@@ -101,7 +124,7 @@ export function paint(
   }
   const labels: { a: Airport; p: Point; selected: boolean }[] = []
   // Draw the selected line last so thin crossings do not obscure it.
-  for (const { route, line } of selected
+  for (const { route, line, polar } of selected
     ? [
         ...routes.filter((p) => p.route.id !== selected),
         ...routes.filter((p) => p.route.id === selected),
@@ -114,6 +137,11 @@ export function paint(
     for (const copy of copies(route.bounds.left, route.bounds.right, camera, s)) {
       transform(copy)
       ctx.stroke(line)
+      if (polar) {
+        ctx.setLineDash([4 / scale, 4 / scale])
+        ctx.stroke(polar)
+        ctx.setLineDash([])
+      }
       labels.push(
         { a: route.origin, p: screen(route.points[0], camera, s, copy), selected: active },
         {
@@ -128,8 +156,22 @@ export function paint(
   ctx.globalAlpha = 1
   ctx.font = '600 11px -apple-system, BlinkMacSystemFont, system-ui, sans-serif'
   ctx.textBaseline = 'middle'
+  const covered: Rect[] = []
+  if (interactive) {
+    const box = canvas.getBoundingClientRect()
+    for (const el of canvas.parentElement?.querySelectorAll('.route-map__focus,.route-map__zoom') ??
+      []) {
+      const r = el.getBoundingClientRect()
+      covered.push({
+        x: r.left - box.left - 2,
+        y: r.top - box.top - 2,
+        w: r.width + 4,
+        h: r.height + 4,
+      })
+    }
+  }
   const used = new Set<string>(),
-    occupied: Rect[] = []
+    occupied: Rect[] = [...covered]
   for (const { a, p } of labels.sort((a, b) => Number(b.selected) - Number(a.selected))) {
     if (p.x < 5 || p.x > s.width - 5 || p.y < 8 || p.y > s.height - 8) continue
     const key = JSON.stringify([a.id, Math.round(p.x)])
@@ -146,17 +188,22 @@ export function paint(
     const label = code(a),
       measured = Math.min(90, ctx.measureText(label).width),
       width = measured + 6
-    const rect = {
-      x: Math.min(s.width - width - 1, Math.max(6, p.x + 7)),
-      y: Math.max(4, p.y - 21),
-      w: width,
-      h: 19,
-    }
-    if (
-      (interactive && rect.y + rect.h > s.height - 105) ||
-      occupied.some((r) => overlaps(rect, r))
-    )
-      continue
+    // Try both sides of the marker. Do not suppress every label in the bottom
+    // third of the map simply because controls occupy its two corners.
+    const rect = [
+      [p.x + 7, p.y - 21],
+      [p.x - width - 7, p.y - 21],
+      [p.x + 7, p.y + 3],
+      [p.x - width - 7, p.y + 3],
+    ]
+      .map(([x, y]) => ({
+        x: Math.min(s.width - width - 1, Math.max(1, x)),
+        y: Math.min(s.height - 20, Math.max(1, y)),
+        w: width,
+        h: 19,
+      }))
+      .find((candidate) => !occupied.some((r) => overlaps(candidate, r)))
+    if (!rect) continue
     occupied.push({ x: rect.x - 4, y: rect.y - 3, w: rect.w + 8, h: rect.h + 6 })
     ctx.fillStyle = ink.land
     ctx.globalAlpha = 0.92
