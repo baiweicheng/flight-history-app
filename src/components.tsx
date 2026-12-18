@@ -1,3 +1,4 @@
+import type { Criterion } from './drill'
 import { attachSheet } from './dialog-history'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import {
@@ -116,7 +117,7 @@ export function FlightRows({
   return (
     <div className="flight-list">
       {flights.map((f) => (
-        <button key={f.id} className="flight-row" onClick={() => open(f)}>
+        <button key={f.id} className="flight-row" data-flight-id={f.id} onClick={() => open(f)}>
           <span className="row-icon">
             <Plane aria-hidden size={21} />
           </span>
@@ -175,7 +176,7 @@ export function Highlights({
 }: {
   s: Stats
   unit: Unit
-  drill: (t: string, f: Flight[]) => void
+  drill: (criterion: Criterion) => void
 }) {
   return (
     <>
@@ -184,18 +185,14 @@ export function Highlights({
         <div className="highlight-grid">
           {(
             [
-              ['Shortest flight', s.shortest, ArrowDownRight],
-              ['Longest flight', s.longest, ArrowUpRight],
+              ['Shortest flight', 'shortest', s.shortest, ArrowDownRight],
+              ['Longest flight', 'longest', s.longest, ArrowUpRight],
             ] as const
-          ).map(([label, fs, Icon]) => {
+          ).map(([label, kind, fs, Icon]) => {
             const f = fs[0]
             return (
               f && (
-                <button
-                  key={label}
-                  className="card highlight"
-                  onClick={() => drill(label + (fs.length > 1 ? 's · tied' : ''), fs)}
-                >
+                <button key={label} className="card highlight" onClick={() => drill({ kind })}>
                   <small className="inline">
                     <Icon size={15} />
                     {label}
@@ -217,7 +214,11 @@ export function Highlights({
         <h2>Most frequent routes</h2>
         <div className="rows">
           {s.frequent.map((r) => (
-            <button key={r.id} className="line" onClick={() => drill(r.label, r.flights)}>
+            <button
+              key={r.id}
+              className="line"
+              onClick={() => drill({ kind: 'route', id: r.id, label: r.label })}
+            >
               <strong>{r.label}</strong>
               <span>
                 {r.count} {r.count === 1 ? 'flight' : 'flights'} <ChevronRight size={15} />

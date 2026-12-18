@@ -1,5 +1,6 @@
+import { drillRows, type Criterion } from './drill'
 import { afterSheets } from './dialog-history'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
   CalendarDays,
   ChevronLeft,
@@ -49,13 +50,24 @@ import RouteMap from './RouteMap'
 import { useOffline } from './offline'
 
 type Tab = 'Overview' | 'Flights' | 'Map' | 'Annual'
-type Screen = { type: 'detail'; id: string } | { type: 'drill'; title: string; ids: string[] }
-type Nav = { tab: Tab; stack: Screen[] }
+type Screen = { type: 'detail'; id: string } | { type: 'drill'; criterion: Criterion; scope: Range }
+type Nav = { tab: Tab; stack: Screen[]; annualYear?: number; listLimit?: number }
+const PAGE = 60
 const defaultNav: Nav = { tab: 'Overview', stack: [] },
   TABS = { Overview: Grid2X2, Flights: Plane, Map: Globe2, Annual: CalendarDays }
 function pendingNav(): Nav {
   const n = history.state?.flightbookNav
-  return n && n.tab in TABS && Array.isArray(n.stack) ? n : defaultNav
+  if (!n || !Object.hasOwn(TABS, n.tab) || !Array.isArray(n.stack)) return defaultNav
+  // An older app version kept static ID arrays. Start that tab afresh rather than
+  // restoring stale detail membership over a worker update.
+  if (
+    n.stack.some(
+      (v: Screen) =>
+        !v || (v.type !== 'detail' && (v.type !== 'drill' || !v.criterion || !v.scope)),
+    )
+  )
+    return { tab: n.tab, stack: [] }
+  return n
 }
 const preference = (key: string, def: string) => {
   try {
@@ -99,12 +111,28 @@ export default function App() {
     [nav, setNav] = useState<Nav>(pendingNav),
     navRef = useRef(nav)
   navRef.current = nav
-  const [range, srange] = useState<Range>({ kind: 'all' }),
+  const [range, srange] = useState<Range>(() => history.state?.flightbookRange ?? { kind: 'all' }),
     [rangeSheet, sRangeSheet] = useState(false),
-    [year, syear] = useState(new Date().getFullYear()),
+    [seenMap, markMap] = useState(nav.tab === 'Map'),
     [search, ssearch] = useState(''),
     [selected, ssel] = useState<string | null>(null),
     [mapReset, smapReset] = useState(0)
+  const year = nav.annualYear ?? new Date().getFullYear()
+  const restoreView = useRef<{ y: number; flight?: string } | null>(null)
+  useEffect(() => {
+    if (nav.tab === 'Map') markMap(true)
+  }, [nav.tab])
+  const ready = data !== null
+  useLayoutEffect(() => {
+    const view = restoreView.current
+    if (!view || !ready) return
+    restoreView.current = null
+    window.scrollTo(0, view.y)
+    const target =
+      view.flight &&
+      document.querySelector<HTMLElement>(`[data-flight-id="${CSS.escape(view.flight)}"]`)
+    ;(target || document.getElementById('main-content'))?.focus({ preventScroll: true })
+  }, [nav, ready])
   const [form, sform] = useState<FormArgs | null>(null),
     [settings, ssettings] = useState(false),
     [transfer, stransfer] = useState(false),
@@ -170,29 +198,53 @@ export default function App() {
     }
   }, [])
   useEffect(() => {
+    const scrolling = history.scrollRestoration
+    history.scrollRestoration = 'manual'
     history.replaceState({ ...history.state, flightbookNav: navRef.current }, '')
     const pop = () => {
       if (document.querySelector('dialog[open]')) return
-      const n = pendingNav()
-      if (n.tab === 'Annual' && navRef.current.tab !== 'Annual') syear(new Date().getFullYear())
-      setNav(n)
-      window.scrollTo(0, 0)
+      const saved = history.state?.flightbookView
+      restoreView.current = { y: Number.isFinite(saved?.y) ? saved.y : 0, flight: saved?.flight }
+      setNav(pendingNav())
     }
     window.addEventListener('popstate', pop)
-    return () => window.removeEventListener('popstate', pop)
+    return () => {
+      window.removeEventListener('popstate', pop)
+      history.scrollRestoration = scrolling
+    }
   }, [])
-  function go(n: Nav) {
-    if (n.tab === 'Annual' && nav.tab !== 'Annual') syear(new Date().getFullYear())
-    history.pushState({ flightbookNav: n }, '')
+  function replaceNav(n: Nav) {
+    history.replaceState({ ...history.state, flightbookNav: n }, '')
     setNav(n)
-    window.scrollTo(0, 0)
+  }
+  function go(n: Nav, opener?: string) {
+    history.replaceState(
+      {
+        ...history.state,
+        flightbookView: { y: window.scrollY, flight: opener },
+        flightbookRange: range,
+      },
+      '',
+    )
+    history.pushState({ flightbookNav: n, flightbookRange: range }, '')
+    restoreView.current = { y: 0 }
+    setNav(n)
   }
   const enter = (tab: Tab) => {
-    if (tab !== nav.tab || nav.stack.length) go({ tab, stack: [] })
+    if (tab !== nav.tab || nav.stack.length)
+      go({ tab, stack: [], annualYear: tab === nav.tab ? nav.annualYear : undefined })
   }
-  const open = (f: Flight) => go({ ...nav, stack: [...nav.stack, { type: 'detail', id: f.id }] })
-  const drill = (title: string, fs: Flight[]) =>
-    go({ ...nav, stack: [...nav.stack, { type: 'drill', title, ids: fs.map((f) => f.id) }] })
+  const open = (f: Flight) =>
+    go({ ...nav, listLimit: undefined, stack: [...nav.stack, { type: 'detail', id: f.id }] }, f.id)
+  const drill = (criterion: Criterion) =>
+    go({
+      ...nav,
+      listLimit: undefined,
+      stack: [
+        ...nav.stack,
+        { type: 'drill', criterion, scope: nav.tab === 'Annual' ? { kind: 'year', year } : range },
+      ],
+    })
   const all = useMemo(() => sorted(data?.flights ?? []), [data?.flights]),
     filtered = useMemo(() => all.filter((f) => inRange(f.departure, range)), [all, range]),
     s = useMemo(() => stats(filtered), [filtered]),
@@ -203,10 +255,33 @@ export default function App() {
   const current = new Date().getFullYear(),
     oldest = all.reduce((y, f) => Math.min(y, Number(f.departure.slice(0, 4))), current - 10),
     years = Array.from({ length: current - oldest + 1 }, (_, i) => current - i)
-  const searched = useMemo(() => filtered.filter((f) => fieldSearch(f, search)), [filtered, search])
+  const searched = useMemo(
+    () => (search.trim() ? filtered.filter((f) => fieldSearch(f, search)) : filtered),
+    [filtered, search],
+  )
   const screen = nav.stack.at(-1),
     f = screen?.type === 'detail' ? all.find((f) => f.id === screen.id) : undefined,
     group = s.routes.find((r) => r.id === selected)
+  const match = useMemo(
+    () => (screen?.type === 'drill' ? drillRows(all, screen.scope, screen.criterion) : null),
+    [screen, all],
+  )
+  function showRows(flights: Flight[]) {
+    const limit = nav.listLimit ?? PAGE
+    return (
+      <>
+        <FlightRows flights={flights.slice(0, limit)} unit={unit} open={open} />
+        {flights.length > limit && (
+          <button
+            className="card text"
+            onClick={() => replaceNav({ ...nav, listLimit: limit + PAGE })}
+          >
+            Show more flights ({limit} of {flights.length} shown)
+          </button>
+        )}
+      </>
+    )
+  }
   const reselect = (id: string | null) => {
     if (selected === id) smapReset((p) => p + 1)
     ssel(id)
@@ -245,6 +320,11 @@ export default function App() {
   const chooseRange = (r: Range) => {
     srange(r)
     sRangeSheet(false)
+    afterSheets(() => {
+      const n = { ...navRef.current, listLimit: undefined }
+      history.replaceState({ ...history.state, flightbookRange: r, flightbookNav: n }, '')
+      setNav(n)
+    })
     ssel(null)
     smapReset((v) => v + 1)
   }
@@ -306,7 +386,7 @@ export default function App() {
                 Back
               </button>
               <span className="toolbar-title">
-                {screen.type === 'detail' ? 'Flight details' : screen.title}
+                {screen.type === 'detail' ? 'Flight details' : match?.title}
               </span>
               {f ? (
                 <button className="text" onClick={() => showForm({ existing: f })}>
@@ -327,7 +407,7 @@ export default function App() {
             </>
           )}
         </div>
-        <main id="main-content">
+        <main id="main-content" tabIndex={-1}>
           {!screen && nav.tab === 'Overview' && (
             <div className="stack">
               <Heading title="A life in flight" sub="Every journey adds to your story." />
@@ -361,7 +441,10 @@ export default function App() {
               {filter}
               <SearchInput
                 value={search}
-                onChange={ssearch}
+                onChange={(value) => {
+                  ssearch(value)
+                  if (nav.listLimit) replaceNav({ ...nav, listLimit: undefined })
+                }}
                 placeholder="Airport, city, or flight"
               />
               <section>
@@ -369,7 +452,7 @@ export default function App() {
                   {searched.length} {searched.length === 1 ? 'flight' : 'flights'}
                 </h3>
                 {searched.length > 0 ? (
-                  <FlightRows flights={searched} unit={unit} open={open} />
+                  showRows(searched)
                 ) : search ? (
                   <div className="empty">
                     <h2>No matching flights</h2>
@@ -382,71 +465,76 @@ export default function App() {
               <p className="foot">Each takeoff-to-landing leg is a separate flight.</p>
             </div>
           )}
-          <div hidden={!!screen || nav.tab !== 'Map'} className="stack">
-            <Heading title="Your world" sub="One journey at a time." />
-            {filter}
-            {!filtered.length ? (
-              <Empty filtered add={() => showForm()} />
-            ) : (
-              <>
-                <section>
-                  <div className="section-line">
-                    <h2>
-                      {group?.label ??
-                        filtered.length + ' flights · ' + s.routes.length + ' routes'}
-                    </h2>
-                    {group && (
-                      <button className="text" onClick={() => drill(group.label, group.flights)}>
-                        View flights
-                      </button>
-                    )}
-                  </div>
-                  <RouteMap
-                    flights={filtered}
-                    selected={selected}
-                    onSelect={reselect}
-                    resetKey={mapReset}
-                    height={355}
-                  />
-                  <p className="foot">Drag to pan · Pinch or use + / − to zoom</p>
-                </section>
-                <section>
-                  <h2>Your connections</h2>
-                  <div className="rows">
-                    {s.routes.map((r) => (
-                      <div key={r.id}>
+          {(seenMap || nav.tab === 'Map') && (
+            <div hidden={!!screen || nav.tab !== 'Map'} className="stack">
+              <Heading title="Your world" sub="One journey at a time." />
+              {filter}
+              {!filtered.length ? (
+                <Empty filtered add={() => showForm()} />
+              ) : (
+                <>
+                  <section>
+                    <div className="section-line">
+                      <h2>
+                        {group?.label ??
+                          filtered.length + ' flights · ' + s.routes.length + ' routes'}
+                      </h2>
+                      {group && (
                         <button
-                          className="line"
-                          aria-pressed={r.id === selected}
-                          onClick={() => reselect(r.id)}
+                          className="text"
+                          onClick={() => drill({ kind: 'route', id: group.id, label: group.label })}
                         >
-                          <strong className="inline">
-                            <RouteIcon size={18} />
-                            {r.label}
-                          </strong>
-                          <span>
-                            {r.count} {r.count === 1 ? 'flight' : 'flights'}
-                          </span>
+                          View flights
                         </button>
-                        {selected === r.id && (
+                      )}
+                    </div>
+                    <RouteMap
+                      flights={filtered}
+                      selected={selected}
+                      onSelect={reselect}
+                      resetKey={mapReset}
+                      height={355}
+                    />
+                    <p className="foot">Drag to pan · Pinch or use + / − to zoom</p>
+                  </section>
+                  <section>
+                    <h2>Your connections</h2>
+                    <div className="rows">
+                      {s.routes.map((r) => (
+                        <div key={r.id}>
                           <button
-                            className="text trailing-action"
-                            onClick={() => drill(r.label, r.flights)}
+                            className="line"
+                            aria-pressed={r.id === selected}
+                            onClick={() => reselect(r.id)}
                           >
-                            View flights <ChevronRight size={15} />
+                            <strong className="inline">
+                              <RouteIcon size={18} />
+                              {r.label}
+                            </strong>
+                            <span>
+                              {r.count} {r.count === 1 ? 'flight' : 'flights'}
+                            </span>
                           </button>
-                        )}
-                      </div>
-                    ))}
-                  </div>
-                </section>
-                <p className="foot">
-                  Connections follow great-circle paths, not recorded aircraft tracks. Geography:
-                  Natural Earth.
-                </p>
-              </>
-            )}
-          </div>
+                          {selected === r.id && (
+                            <button
+                              className="text trailing-action"
+                              onClick={() => drill({ kind: 'route', id: r.id, label: r.label })}
+                            >
+                              View flights <ChevronRight size={15} />
+                            </button>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  </section>
+                  <p className="foot">
+                    Connections follow great-circle paths, not recorded aircraft tracks. Geography:
+                    Natural Earth.
+                  </p>
+                </>
+              )}
+            </div>
+          )}
           {!screen && nav.tab === 'Annual' && (
             <div className="stack">
               <Heading title="Annual summary" sub="A look back, one year at a time." />
@@ -456,7 +544,7 @@ export default function App() {
                   <select
                     aria-label="Summary year"
                     value={year}
-                    onChange={(e) => syear(Number(e.target.value))}
+                    onChange={(e) => replaceNav({ ...nav, annualYear: Number(e.target.value) })}
                   >
                     {years.map((y) => (
                       <option key={y}>{y}</option>
@@ -500,18 +588,10 @@ export default function App() {
               )}
             </div>
           )}
-          {screen?.type === 'drill' && (
+          {match && (
             <div className="stack">
-              <h1>{screen.title}</h1>
-              {all.some((f) => screen.ids.includes(f.id)) ? (
-                <FlightRows
-                  flights={all.filter((f) => screen.ids.includes(f.id))}
-                  unit={unit}
-                  open={open}
-                />
-              ) : (
-                <p>No flights remain.</p>
-              )}
+              <h1>{match.title}</h1>
+              {match.flights.length ? showRows(match.flights) : <p>No flights remain.</p>}
             </div>
           )}
           {screen?.type === 'detail' &&
