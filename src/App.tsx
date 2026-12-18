@@ -1,3 +1,4 @@
+import { APP_VERSION } from './release'
 import { drillRows, type Criterion } from './drill'
 import { afterSheets } from './dialog-history'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
@@ -736,6 +737,7 @@ export default function App() {
             </section>
             <section className="about">
               <h3>About your log</h3>
+              <p>Flightbook {APP_VERSION}</p>
               <p>
                 Flights are stored on this device, not on the server. No account, sync, or tracking.
                 Keep a JSON backup somewhere safe. Clearing website data or storage pressure can
